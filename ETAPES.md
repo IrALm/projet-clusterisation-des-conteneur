@@ -74,7 +74,9 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
   - fusion dans `main` : il crée une version numérotée et met à jour la production sans interruption ;
   - PR qui touche l'infrastructure : il calcule le `terraform plan` et le poste en commentaire.
 - Il ne déploie que les PR d'auteurs autorisés. Son jeton a une portée minimale et reste hors de Git.
-- ✔️ **Fin d'étape** : une PR complète, de l'ouverture à la fusion, se déroule sans aucune commande manuelle.
+- Il **rend compte à GitHub** via l'API Deployments : la PR affiche « Deployed to pr-N » avec le lien de la preview, et l'historique apparaît dans l'onglet Environments du dépôt.
+- Il **démarre tout seul** : il tourne comme un service qui redémarre automatiquement (par exemple un conteneur avec une politique de redémarrage), même après un redémarrage du PC.
+- ✔️ **Fin d'étape** : une PR complète, de l'ouverture à la fusion, se déroule sans aucune commande manuelle, et chaque déploiement est visible dans GitHub.
 
 ## Étape 9 · Prouver la résilience (S4)
 
