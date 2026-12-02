@@ -16,7 +16,7 @@ flowchart TB
   end
 
   subgraph PC["💻 Le PC · tout en local, 0 €"]
-    AGENT["🤖 Agent de déploiement<br/>interroge GitHub · déploie<br/>commente l'URL et le terraform plan"]:::tool
+    AGENT["🤖 Agent de déploiement · service auto-redémarré<br/>interroge GitHub · déploie<br/>rend compte via l'API Deployments<br/>commente l'URL et le terraform plan"]:::tool
     REG[("📦 Registre local<br/>images par digest")]:::tool
     TF["🏗️ Terraform<br/>crée et remplace les nœuds"]:::tool
     LB["⚖️ Répartiteur<br/>nginx ou HAProxy · port 80"]:::lb
@@ -162,7 +162,23 @@ flowchart TB
   - l'agent ne déploie que les PR d'auteurs autorisés, ou portant un label posé par le binôme ;
   - une approbation est exigée avant d'exécuter les workflows des contributeurs extérieurs.
 - ➖ Le code et ses défauts de sécurité sont visibles publiquement. Acceptable : aucun secret dans Git, et l'analyse de secrets de GitHub est active.
-- ➖ **Risque d'interprétation** : le prof doit accepter le modèle pull comme CD complet. En cas de refus, repli sur A.
+- ➖ **Risque d'interprétation** : le prof doit accepter le modèle pull comme CD complet. En cas de refus, repli sur A. Les deux réglages ci-dessous réduisent ce risque.
+
+### Pourquoi l'agent n'est pas un « script lancé à la main »
+
+Un script lancé à la main suppose qu'un humain le déclenche à chaque PR. L'agent, lui, détecte seul l'ouverture, la mise à jour, la fermeture ou la fusion d'une PR et agit sans intervention.
+
+| | Scripts lancés à la main (−1 point) | Runner auto-hébergé (accepté) | Notre agent pull |
+|---|---|---|---|
+| Qui déclenche le déploiement ? | Un humain, à chaque PR | GitHub, automatiquement | L'agent, automatiquement |
+| Action humaine par PR | Oui, à chaque fois | Aucune | Aucune |
+| Mise en route | — | Installé et démarré une fois | Installé et démarré une fois |
+| Sens de la communication | — | Le runner demande du travail à GitHub | L'agent interroge GitHub |
+
+Un runner auto-hébergé ne reçoit pas non plus de connexion entrante : il interroge GitHub pour savoir s'il a du travail. L'agent fonctionne de la même manière. La seule différence est que le déploiement ne se voit pas dans l'onglet Actions. Deux réglages la suppriment :
+
+1. **L'agent rend compte à GitHub.** Il passe par l'API Deployments de GitHub : la PR affiche « Deployed to pr-12 » avec un lien vers l'URL de la preview, et l'historique des déploiements apparaît dans l'onglet Environments du dépôt. Visuellement, on ne le distingue pas d'un CD classique.
+2. **L'agent démarre tout seul.** Il tourne comme un service qui redémarre automatiquement, par exemple un conteneur avec une politique de redémarrage. Rien n'est à relancer à la main, même après un redémarrage du PC.
 
 ## 5. Couverture du socle et de M4
 
@@ -170,7 +186,7 @@ flowchart TB
 |---|---|---|
 | **S1** · Cluster et environnements | ✅ | 3 managers justifiés, stack paramétrée, répartiteur + Traefik, base et Redis par environnement, limites de ressources |
 | **S2** · Images et tests | ✅ | Dockerfiles multi-étapes non root, tests d'intégration chez GitHub avec PostgreSQL et Redis, 3 tests ajoutés |
-| **S3** · CI/CD | ✅ sous réserve | Preview et URL en commentaire, mise à jour, nettoyage complet, versions, `main` protégée, images par digest. Réserve : accord du prof sur le modèle pull |
+| **S3** · CI/CD | ✅ sous réserve | Preview et URL en commentaire, mise à jour, nettoyage complet, versions, `main` protégée, images par digest, déploiements visibles dans GitHub via l'API Deployments. Réserve : accord du prof sur le modèle pull |
 | **S4** · Résilience | ✅ | Répliques, healthchecks, arrêt propre, 0 erreur sous ruée, rollback, perte d'un nœud contournée |
 | **S5** · Sécurité | ✅✅ | Pas de runner sur le PC, previews confinées, secrets par environnement, défauts de l'appli corrigés, scans, actions épinglées |
 | **S6** · Infra versionnée | ✅✅ | Terraform, scripts, stacks et agent dans Git, passés par des PR |
