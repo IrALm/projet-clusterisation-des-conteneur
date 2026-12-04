@@ -2,122 +2,165 @@
 
 Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la suivante. Les choix qui fondent ce déroulé sont décrits dans [BILAN-CHOIX.md](BILAN-CHOIX.md).
 
-## Étape 0 · Préparer le terrain
+À partir de l'étape 2, on suit l'ordre du socle du sujet : S1, S2, S3, S4, S5, S6, puis le module, les livrables et la soutenance.
 
-- Démarrer Docker Desktop, passer Node en version 24.15 ou plus.
-- Créer le dépôt GitHub **public** à partir du modèle LastPair, et ajouter le binôme comme collaborateur.
-- Protéger `main` : passage obligatoire par une PR, une relecture, des contrôles verts.
-- Demander au prof si le déploiement en modèle pull compte comme un CD complet. En cas de refus, repli sur l'option A.
-- ✔️ **Fin d'étape** : le dépôt est prêt, `main` est protégée, et chaque modification passe par une PR.
+## ✅ Étape 0 · Préparer le terrain (fait)
 
-## Étape 1 · Faire tourner LastPair en local
+- Docker Desktop, Node 24.15 ou plus, dépôt GitHub **public**, binôme collaborateur.
+- `main` protégée : PR obligatoire et relecture. Les contrôles obligatoires s'ajoutent à l'étape 7, quand la CI existe.
 
-- Lancer la base et Redis avec `compose.dev.yml`, jouer les migrations et les données de départ, lancer l'API, le worker et le front.
-- Lancer une ruée avec `rush.mjs`, puis lire l'audit du stock.
-- Comprendre le parcours d'achat et l'invariant : stock = restantes + réservées + en paiement + payées.
-- ✔️ **Fin d'étape** : `OK: no overselling` en local.
+## ✅ Étape 1 · Faire tourner LastPair en local (fait)
 
-## Étape 2 · Construire les images (S2) et corriger l'application (S5)
+- `OK: no overselling` en local.
 
-- Écrire les Dockerfiles multi-étapes et non root : une image backend (pour l'API, le worker et les migrations) et une image front. Ajouter les `.dockerignore`.
-- Corriger les défauts de sécurité repérés :
+---
+
+## S1 · Le cluster et les environnements
+
+### Étape 2 · Le cluster en code (S1, M4)
+
+- Terraform crée sur le PC : le réseau du lab, les 3 nœuds Docker-in-Docker (configurés pour accepter le registre local), le registre local et le répartiteur nginx ou HAProxy.
+- Un script rejouable forme le Swarm : init, puis jonction des 2 autres nœuds en managers, puis étiquette sur le nœud qui portera la base.
+- Justifier par écrit : pourquoi 3 managers, où vont la production et les previews.
+- Mesurer le temps de création depuis zéro.
+- ✔️ **Fin d'étape** : `docker node ls` affiche 3 managers, et relancer Terraform ou le script ne change rien.
+
+### Étape 3 · Le reverse proxy unique : Traefik (S1)
+
+- Traefik en mode global sur les 3 nœuds, en mode host, branché sur un réseau overlay `proxy`.
+- Le répartiteur du PC envoie le trafic vers les 3 Traefik. Les noms utilisés sont en `*.localhost`.
+- ✔️ **Fin d'étape** : un service de test répond via son nom, même quand un nœud est arrêté.
+
+### Étape 4 · La production, à la main (S1)
+
+- Des Dockerfiles **simples** pour le backend et le front, juste pour avoir des images à déployer. Construction en local, envoi dans le registre local, avec un tag de version (jamais `latest`). Ils seront rendus propres à l'étape 6.
+- Une seule `stack.yml`, paramétrée par environnement, version et domaine.
+- La production a **sa base et son Redis**, ses réseaux et ses secrets Docker.
+- Limites de ressources sur chaque service.
+- Migrations jouées une seule fois, avant l'API.
+- ✔️ **Fin d'étape** : `app.localhost` fonctionne, une ruée passe et l'audit reste cohérent.
+
+### Étape 5 · Une preview, à la main (S1)
+
+- Déployer une seconde copie `pr-1` avec la **même** `stack.yml`. Chaque conflit révèle ce qu'il faut paramétrer.
+- La preview a sa propre base, son propre Redis, ses réseaux et ses secrets : rien de partagé avec la production.
+- Limites plus basses que la production, pour qu'une preview n'affame pas la production.
+- ✔️ **Fin d'étape** : `app.localhost` et `pr-1.localhost` tournent côte à côte, chacune avec ses données.
+
+---
+
+## S2 · Les images et les tests
+
+### Étape 6 · Des images propres et des tests (S2)
+
+- Rendre les Dockerfiles multi-étapes et non root : une image backend (pour l'API, le worker et les migrations) et une image front. Ajouter les `.dockerignore`.
+- Ajouter au moins 3 tests, dont un qui protège un comportement important (par exemple : un utilisateur ne peut pas lire la commande d'un autre).
+- Faire tourner les tests fournis, y compris ceux d'intégration avec PostgreSQL et Redis.
+- ✔️ **Fin d'étape** : les deux images se construisent et tournent sans root, et les tests passent.
+
+---
+
+## S3 · La CI/CD
+
+### Étape 7 · La CI chez GitHub (S3)
+
+- Workflow de PR : lint, tests unitaires, tests d'intégration avec PostgreSQL et Redis, build, scan Trivy, publication dans GHCR par digest.
+- Actions épinglées par SHA, permissions minimales.
+- Ajouter les **contrôles obligatoires** à la protection de `main`, puis vérifier qu'un push direct est refusé.
+- ✔️ **Fin d'étape** : une PR affiche tous ses contrôles en vert, et un contrôle rouge bloque la fusion.
+
+### Étape 8 · Les scripts de preview (S3)
+
+- Tirer de l'étape 5 deux scripts rejouables :
+  - `preview-up` : crée ou met à jour la preview avec ses données de départ ;
+  - `preview-down` : supprime les services, réseaux, secrets, configs **et volumes sur les 3 nœuds**.
+- ✔️ **Fin d'étape** : créer, recréer et supprimer une preview ne laisse aucun reste, même si on relance deux fois.
+
+### Étape 9 · L'agent de déploiement (S3)
+
+- Un agent sur le PC interroge GitHub à intervalle régulier :
+  - PR ouverte ou nouveau commit : il crée ou met à jour la preview, puis commente son URL sur la PR ;
+  - PR fermée ou fusionnée : il supprime la preview ;
+  - fusion dans `main` : il crée une version numérotée, joue les migrations une fois, puis met à jour la production sans interruption ;
+  - PR qui touche l'infrastructure : il calcule le `terraform plan` et le poste en commentaire.
+- Il copie les images de GHCR vers le registre local par digest.
+- Il ne déploie que les PR d'auteurs autorisés. Son jeton a une portée minimale et reste hors de Git.
+- Il **rend compte à GitHub** via l'API Deployments : la PR affiche « Deployed to pr-N » avec le lien de la preview.
+- Il **démarre tout seul** : service qui redémarre automatiquement, même après un redémarrage du PC.
+- ✔️ **Fin d'étape** : une PR complète, de l'ouverture à la fusion, se déroule sans aucune commande manuelle, et chaque déploiement est visible dans GitHub.
+
+---
+
+## S4 · La résilience de la production
+
+### Étape 10 · Prouver la résilience (S4)
+
+- Au moins 2 répliques de l'API et du front, healthchecks, arrêt propre.
+- Mises à jour progressives (`start-first`) avec rollback automatique.
+- Une mise à jour pendant une ruée : **0 requête en erreur**, mesurée.
+- Une version volontairement défectueuse : rollback automatique.
+- Un nœud arrêté : écrire ce qui continue, ce qui s'arrête (la base) et la procédure pour repartir.
+- ✔️ **Fin d'étape** : les sorties de la ruée et de l'audit sont sauvegardées comme preuves.
+
+---
+
+## S5 · La sécurité
+
+### Étape 11 · Corriger et prouver la sécurité (S5)
+
+- **Avant** : scans Trivy des images et `npm audit`, sauvegardés.
+- Corriger les défauts de sécurité repérés (au moins quatre, corrigés ou acceptés par écrit) :
   - un utilisateur peut lire la commande d'un autre ;
   - l'API renvoie la trace d'erreur au client ;
   - `lodash` est en version vulnérable ;
   - le jeton admin est faible ;
   - CORS est ouvert à tous ;
   - `LOAD_TEST` est activé par défaut.
-- Ajouter au moins 3 tests, dont un qui protège contre la lecture de la commande d'autrui.
-- ✔️ **Fin d'étape** : les deux images se construisent et tournent sans root, et les tests passent.
-
-## Étape 3 · Mettre en place la CI chez GitHub (S2, S3)
-
-- Workflow de PR : lint, tests unitaires, tests d'intégration avec PostgreSQL et Redis, build, scan Trivy, publication dans GHCR par digest.
-- Actions épinglées par SHA, permissions minimales, contrôles obligatoires sur `main`.
-- ✔️ **Fin d'étape** : une PR affiche tous ses contrôles en vert. C'est la première vraie PR du binôme.
-
-## Étape 4 · Le cluster en code (M4, S1, S6)
-
-- Terraform crée sur le PC : le réseau du lab, les 3 nœuds Docker-in-Docker (configurés pour accepter le registre local), le registre local et le répartiteur nginx ou HAProxy.
-- Un script rejouable forme le Swarm : init, puis jonction des 2 autres nœuds en managers, puis étiquette sur le nœud qui portera la base.
-- Ajouter `tflint` et `trivy config` à la CI.
-- Mesurer le temps de création depuis zéro.
-- ✔️ **Fin d'étape** : `docker node ls` affiche 3 managers, et relancer Terraform ou le script ne change rien.
-
-## Étape 5 · Le point d'entrée : Traefik
-
-- Traefik en mode global sur les 3 nœuds, en mode host, branché sur un réseau overlay `proxy`.
-- Le répartiteur du PC envoie le trafic vers les 3 Traefik. Les noms utilisés sont en `*.localhost`.
-- ✔️ **Fin d'étape** : un service de test répond via son nom, même quand un nœud est arrêté.
-
-## Étape 6 · La production, d'abord à la main (S1, S4)
-
-- Une seule `stack.yml`, paramétrée par environnement, version et domaine.
-- Secrets propres à la production, réseaux séparés, limites de ressources, healthchecks, arrêt propre.
-- Migrations jouées une seule fois, avant les nouvelles répliques. Images déployées par digest.
-- Mises à jour progressives (`start-first`) avec rollback automatique.
-- ✔️ **Fin d'étape** : `app.localhost` fonctionne, une ruée passe et l'audit reste cohérent.
-
-## Étape 7 · Une preview, d'abord à la main, puis en scripts
-
-- Déployer une seconde copie `pr-1` à côté de la production. Chaque conflit révèle ce qu'il faut paramétrer.
-- En tirer deux scripts rejouables :
-  - `preview-up` : crée la preview avec ses données de départ ;
-  - `preview-down` : supprime les services, réseaux, secrets, configs **et volumes sur les 3 nœuds**.
-- ✔️ **Fin d'étape** : créer, recréer et supprimer une preview ne laisse aucun reste, même si on relance deux fois.
-
-## Étape 8 · L'agent de déploiement (S3)
-
-- Un agent sur le PC interroge GitHub à intervalle régulier :
-  - PR ouverte ou nouveau commit : il crée ou met à jour la preview, puis commente son URL sur la PR ;
-  - PR fermée ou fusionnée : il supprime la preview ;
-  - fusion dans `main` : il crée une version numérotée et met à jour la production sans interruption ;
-  - PR qui touche l'infrastructure : il calcule le `terraform plan` et le poste en commentaire.
-- Il ne déploie que les PR d'auteurs autorisés. Son jeton a une portée minimale et reste hors de Git.
-- Il **rend compte à GitHub** via l'API Deployments : la PR affiche « Deployed to pr-N » avec le lien de la preview, et l'historique apparaît dans l'onglet Environments du dépôt.
-- Il **démarre tout seul** : il tourne comme un service qui redémarre automatiquement (par exemple un conteneur avec une politique de redémarrage), même après un redémarrage du PC.
-- ✔️ **Fin d'étape** : une PR complète, de l'ouverture à la fusion, se déroule sans aucune commande manuelle, et chaque déploiement est visible dans GitHub.
-
-## Étape 9 · Prouver la résilience (S4)
-
-- Une mise à jour pendant une ruée : **0 requête en erreur**, mesurée.
-- Une version volontairement défectueuse : rollback automatique.
-- Un nœud arrêté : écrire ce qui continue, ce qui s'arrête (la base) et la procédure pour repartir.
-- ✔️ **Fin d'étape** : les sorties de la ruée et de l'audit sont sauvegardées comme preuves.
-
-## Étape 10 · Prouver la sécurité (S5)
-
+- **Après** : mêmes scans, pour comparer.
+- Aucun secret dans Git, les journaux ou les images : détection de secrets dans le dépôt.
 - Montrer qu'une preview **ne peut pas** joindre la base de production : une tentative de connexion depuis une preview échoue.
-- Scans Trivy et `npm audit` avant et après les corrections.
-- Détection de secrets dans le dépôt.
 - Analyse écrite : ce que le code d'une PR non relue pourrait atteindre, et ce qui l'en empêche.
 - ✔️ **Fin d'étape** : chaque point de S5 a une preuve associée.
 
-## Étape 11 · La preuve du module M4
+---
+
+## S6 · L'infrastructure versionnée
+
+### Étape 12 · Tout passe par Git et des PR (S6)
+
+- Stacks, proxy, scripts et Terraform sont dans le dépôt et modifiés uniquement par PR.
+- Ajouter `tflint` et `trivy config` à la CI.
+- Un README qui permet de reconstruire la plateforme de zéro, testé en partant de rien.
+- ✔️ **Fin d'étape** : quelqu'un qui suit le README obtient la plateforme complète.
+
+---
+
+## Après le socle
+
+### Étape 13 · La preuve du module M4
 
 - Remplacer un nœud pendant que la ruée tourne : rétrograder, vider, retirer, recréer avec `terraform apply -replace`, réintégrer en manager, rééquilibrer. L'audit reste cohérent.
 - Tout détruire puis tout reconstruire : compter les commandes et les minutes.
 - Montrer un `terraform plan` en commentaire d'une PR, et qu'une relance ne change rien.
 - ✔️ **Fin d'étape** : la réponse chiffrée à la question de M4 (« tant de commandes, tant de minutes »).
 
-## Étape 12 · Au moins 3 PR passées par une preview
+### Étape 14 · Au moins 3 PR passées par une preview
 
-- Elles viennent naturellement à partir de l'étape 8 : corrections de sécurité, tests, fonctionnalités.
+- Elles viennent naturellement à partir de l'étape 9 : corrections de sécurité, tests, fonctionnalités.
 - Chaque membre du binôme doit en porter.
 - ✔️ **Fin d'étape** : l'historique Git montre le travail des deux membres.
 
-## Étape 13 · La documentation
+### Étape 15 · La documentation
 
-- **README** : reconstruire la plateforme de zéro.
 - **Documentation de 2 à 4 pages** : schéma, choix, risques, limites. `BILAN-CHOIX.md` en est la base.
 - **Runbook** : déployer, revenir en arrière, perdre un nœud, changer un secret, nettoyer une preview orpheline.
 - **Fiche du module** (1 page) : la question, la réponse, les mesures, ce qu'un autre groupe peut réutiliser.
 
-## Étape 14 · Le bonus (facultatif, +1 point au plus)
+### Étape 16 · Le bonus (facultatif, +1 point au plus)
 
 - **Expiration des previews inactives**, facile à ajouter dans l'agent. C'est le bonus le moins cher.
 
-## Étape 15 · Préparer la soutenance (15 min + 5 min de questions)
+### Étape 17 · Préparer la soutenance (15 min + 5 min de questions)
 
 - Un script minuté :
   - architecture et décisions (4 min) ;
@@ -129,4 +172,4 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 
 ---
 
-On peut avancer sur le module dès l'étape 4, puisque le cluster en code fait partie de M4. La documentation se remplit au fil de l'eau : chaque décision et chaque preuve s'écrivent au moment où on les obtient.
+La documentation se remplit au fil de l'eau : chaque décision et chaque preuve s'écrivent au moment où on les obtient.
