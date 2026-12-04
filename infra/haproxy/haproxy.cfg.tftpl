@@ -29,10 +29,13 @@ frontend web
 
 backend swarm
     balance roundrobin
-    # Contrôle TCP pour l'instant. À l'étape 3, il deviendra un contrôle HTTP
-    # sur le point de santé de Traefik.
+    # Contrôle HTTP sur le point de santé de Traefik (port 8082, hors des routes
+    # de l'appli). Un nœud dont Traefik ne répond plus est retiré, même si la
+    # machine, elle, répond encore.
+    option httpchk GET /ping
+    http-check expect status 200
 %{ for name, ip in nodes ~}
-    server ${name} ${ip}:80 check
+    server ${name} ${ip}:80 check port 8082
 %{ endfor ~}
 
 frontend stats

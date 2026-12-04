@@ -1,0 +1,83 @@
+# Stack Traefik : le reverse proxy unique du cluster.
+# Déployée par scripts/traefik-up.sh, qui fournit TRAEFIK_IMAGE (par digest).
+#
+# Une instance par nœud (mode global), ports en mode host : HAProxy, sur le PC,
+# parle directement au Traefik de chaque nœud. Traefik route ensuite selon le
+# nom de domaine vers les services qui portent « traefik.enable=true ».
+
+services:
+  traefik:
+    image: ${TRAEFIK_IMAGE:?fournir TRAEFIK_IMAGE (registry:5000/...@sha256:...)}
+    command:
+      # Découverte des services Swarm. Rien n'est publié sans traefik.enable=true.
+      - --providers.swarm=true
+      - --providers.swarm.exposedByDefault=false
+      - --providers.swarm.network=proxy
+      # Relire l'état du Swarm toutes les 5 s (15 s par défaut) : une réplique
+      # disparue est oubliée plus vite.
+      - --providers.swarm.refreshSeconds=5
+      # Abandonner après 2 s une connexion vers une réplique qui ne répond pas
+      # (30 s par défaut). Mesuré à l'étape 3 : sans ça, une requête sur trois
+      # restait bloquée plus de 30 s après l'arrêt d'un nœud.
+      - --serversTransport.forwardingTimeouts.dialTimeout=2s
+      # Trafic web, et un port à part pour le contrôle de santé.
+      - --entryPoints.web.address=:80
+      - --entryPoints.web.transport.lifeCycle.graceTimeOut=10s
+      - --entryPoints.ping.address=:8082
+      - --ping.entryPoint=ping
+      # Tableau de bord, servi par un routeur protégé (voir les labels).
+      - --api.dashboard=true
+      # Journaux d'accès en JSON : on comptera les erreurs à l'étape 10.
+      - --accessLog=true
+      - --accessLog.format=json
+      - --log.level=INFO
+    ports:
+      - { target: 80, published: 80, protocol: tcp, mode: host }
+      - { target: 8082, published: 8082, protocol: tcp, mode: host }
+    volumes:
+      # Lecture seule, mais l'accès au socket reste un risque fort (étape 11).
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - proxy
+    secrets:
+      - traefik_dashboard_users
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=ping", "--entryPoints.ping.address=:8082"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    deploy:
+      mode: global
+      placement:
+        constraints:
+          - node.role == manager
+      update_config:
+        # Ports en mode host : deux Traefik ne peuvent pas tenir le même port
+        # sur un nœud. On arrête l'ancien avant de lancer le nouveau, un nœud
+        # à la fois. Pendant ce temps, HAProxy envoie le trafic aux 2 autres.
+        parallelism: 1
+        delay: 10s
+        order: stop-first
+        failure_action: rollback
+      resources:
+        limits:
+          cpus: "0.50"
+          memory: 256M
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.dashboard.rule=Host(`traefik.localhost`)
+        - traefik.http.routers.dashboard.entrypoints=web
+        - traefik.http.routers.dashboard.service=api@internal
+        - traefik.http.routers.dashboard.middlewares=dashboard-auth
+        - traefik.http.middlewares.dashboard-auth.basicauth.usersfile=/run/secrets/traefik_dashboard_users
+        # Le provider swarm exige un port, même pour un service interne.
+        - traefik.http.services.dashboard.loadbalancer.server.port=8080
+
+networks:
+  proxy:
+    external: true
+
+secrets:
+  traefik_dashboard_users:
+    external: true

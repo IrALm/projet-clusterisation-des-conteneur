@@ -78,6 +78,8 @@ Depuis la racine du dépôt, dans Git Bash :
 ./scripts/cluster-up.sh
 ```
 
+> Depuis l'[étape 3](etape-03-traefik.md), cette commande déploie aussi Traefik à la fin.
+
 Ce que fait la commande :
 
 1. `terraform init` puis `terraform apply` sur `socle` : réseau et registre.

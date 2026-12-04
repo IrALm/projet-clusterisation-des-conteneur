@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Le cluster en une commande : socle, puis nœuds et répartiteur, puis Swarm.
+# Le cluster en une commande : socle, puis nœuds et répartiteur, puis Swarm,
+# puis Traefik.
 # Rejouable : sur un cluster déjà en place, rien ne change.
 set -euo pipefail
 
@@ -16,6 +17,7 @@ apply() {
 apply socle
 apply cluster
 "$ROOT/scripts/swarm-join.sh"
+"$ROOT/scripts/traefik-up.sh"
 
 echo
 echo "Cluster prêt en $(( $(date +%s) - start )) s"

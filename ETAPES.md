@@ -25,7 +25,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 - Mesurer le temps de création depuis zéro.
 - ✔️ **Fin d'étape** : `docker node ls` affiche 3 managers, et relancer Terraform ou le script ne change rien.
 
-### Étape 3 · Le reverse proxy unique : Traefik (S1)
+### ✅ Étape 3 · Le reverse proxy unique : Traefik (S1) (fait · [documentation](docs/etape-03-traefik.md))
 
 - Traefik en mode global sur les 3 nœuds, en mode host, branché sur un réseau overlay `proxy`.
 - Le répartiteur du PC envoie le trafic vers les 3 Traefik. Les noms utilisés sont en `*.localhost`.
@@ -100,6 +100,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 - Une mise à jour pendant une ruée : **0 requête en erreur**, mesurée.
 - Une version volontairement défectueuse : rollback automatique.
 - Un nœud arrêté : écrire ce qui continue, ce qui s'arrête (la base) et la procédure pour repartir.
+- Réduire les erreurs pendant une panne de nœud (5 réponses 504 sur environ 16 s mesurées à l'étape 3) : relancer automatiquement les seules requêtes sans effet de bord, jamais un achat.
 - ✔️ **Fin d'étape** : les sorties de la ruée et de l'audit sont sauvegardées comme preuves.
 
 ---

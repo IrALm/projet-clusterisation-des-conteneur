@@ -4,3 +4,6 @@
 *.tfstate.*
 crash.log
 *.tfvars
+
+# Mots de passe générés localement (jamais dans Git)
+.secrets/
