@@ -1,0 +1,100 @@
+# Données d'UN environnement : PostgreSQL et Redis, avec leur réseau.
+# Commun à la production et aux previews. Stack nommée « <ENV>-data ».
+#
+# Variables :
+#   ENV             nom de l'environnement (prod, pr-12...) : préfixe des réseaux, volumes, secrets
+#   POSTGRES_IMAGE  REDIS_IMAGE    images par digest, dans le registre local
+#   DB_PLACEMENT    contrainte de placement (par défaut : le nœud étiqueté lastpair.db=true,
+#                   celui de la production ; les previews utilisent lastpair.preview-db=true)
+#   Ressources (défauts = production) :
+#     DB_CPU DB_MEMORY DB_CPU_RESERVED DB_MEMORY_RESERVED REDIS_CPU REDIS_MEMORY
+#
+# Secrets à créer avant : <ENV>_db_password, <ENV>_redis_conf
+
+services:
+  db:
+    image: ${POSTGRES_IMAGE:?fournir POSTGRES_IMAGE}
+    environment:
+      POSTGRES_DB: lastpair
+      POSTGRES_USER: lastpair
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lastpair -d lastpair"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    # Laisser PostgreSQL finir proprement ses écritures à l'arrêt.
+    stop_grace_period: 30s
+    deploy:
+      replicas: 1
+      placement:
+        # Le volume est propre au nœud : la base doit toujours revenir au même endroit.
+        constraints:
+          - ${DB_PLACEMENT:-node.labels.lastpair.db == true}
+      update_config:
+        # Un seul PostgreSQL à la fois sur un volume.
+        order: stop-first
+      resources:
+        limits:
+          cpus: "${DB_CPU:-1.0}"
+          memory: ${DB_MEMORY:-512M}
+        reservations:
+          cpus: "${DB_CPU_RESERVED:-0.50}"
+          memory: ${DB_MEMORY_RESERVED:-256M}
+
+  redis:
+    image: ${REDIS_IMAGE:?fournir REDIS_IMAGE}
+    # La config (avec requirepass) vient d'un secret : le mot de passe n'apparaît
+    # ni dans les variables d'environnement, ni dans la liste des processus.
+    command: ["redis-server", "/run/secrets/redis_conf"]
+    secrets:
+      - redis_conf
+    volumes:
+      - redis-data:/data
+    networks:
+      - data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$(sed -n 's/^requirepass //p' /run/secrets/redis_conf)\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    stop_grace_period: 15s
+    deploy:
+      replicas: 1
+      placement:
+        constraints:
+          - ${DB_PLACEMENT:-node.labels.lastpair.db == true}
+      update_config:
+        order: stop-first
+      resources:
+        limits:
+          cpus: "${REDIS_CPU:-0.25}"
+          memory: ${REDIS_MEMORY:-128M}
+
+networks:
+  # Réseau des données : api, worker, db, redis. « internal » : aucune sortie vers Internet.
+  data:
+    name: ${ENV:?fournir ENV}_data
+    driver: overlay
+    internal: true
+
+volumes:
+  db-data:
+    name: ${ENV}_db-data
+  redis-data:
+    name: ${ENV}_redis-data
+
+secrets:
+  db_password:
+    external: true
+    name: ${ENV}_db_password
+  redis_conf:
+    external: true
+    name: ${ENV}_redis_conf

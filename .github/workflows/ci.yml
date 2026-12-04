@@ -1,0 +1,259 @@
+# CI de LastPair : lint, tests (dont intégration PostgreSQL + Redis),
+# construction, scan et publication des images dans GHCR.
+#
+# Sécurité :
+#   - actions épinglées par SHA (le commentaire donne la version) ;
+#   - aucune permission par défaut, chaque job demande le strict nécessaire ;
+#   - une PR venant d'un fork est testée et scannée, mais ne publie jamais d'image ;
+#   - le jeton GitHub n'est pas conservé sur le disque après le checkout.
+# Le déploiement n'est PAS fait ici : l'agent du PC tire les images (étape 9).
+
+name: ci
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  # Un nouveau commit sur la même PR annule le run précédent, devenu inutile.
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  NODE_VERSION: "24.15.0"
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            lastpair/backend/package-lock.json
+            lastpair/frontend/package-lock.json
+      - name: Lint backend
+        working-directory: lastpair/backend
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+      - name: Lint front
+        working-directory: lastpair/frontend
+        run: |
+          npm ci --ignore-scripts
+          npm run lint
+
+  unit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            lastpair/backend/package-lock.json
+            lastpair/frontend/package-lock.json
+      - name: Tests unitaires backend
+        working-directory: lastpair/backend
+        run: |
+          npm ci --ignore-scripts
+          npm test
+      - name: Tests front (lit aussi backend/src/payment.js)
+        working-directory: lastpair/frontend
+        run: |
+          npm ci --ignore-scripts
+          npm test
+
+  integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # Mêmes images que compose.test.yml et que la production, figées par digest.
+    services:
+      postgres:
+        image: postgres:17.7-alpine@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+        env:
+          POSTGRES_DB: lastpair
+          POSTGRES_USER: lastpair
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U lastpair -d lastpair"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+      redis:
+        image: redis:7.4.7-alpine@sha256:02f2cc4882f8bf87c79a220ac958f58c700bdec0dfb9b9ea61b62fb0e8f1bfcf
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s --health-timeout 3s --health-retries 15
+    env:
+      DB_HOST: localhost
+      DB_PORT: "5432"
+      DB_PASSWORD: test
+      REDIS_HOST: localhost
+      REDIS_PORT: "6379"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: lastpair/backend/package-lock.json
+      # Les tests marqués « todo » (défauts connus) s'affichent sans faire échouer le job.
+      - name: Tests d'intégration
+        working-directory: lastpair/backend
+        run: |
+          npm ci --ignore-scripts
+          npm run test:integration
+
+  images:
+    name: images (${{ matrix.image }})
+    needs: [lint, unit, integration]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write # seul job autorisé à publier dans GHCR
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [backend, front]
+        include:
+          - image: backend
+            context: lastpair/backend
+            trivyignore: ""
+          - image: front
+            context: lastpair/frontend
+            # Failles acceptées par écrit, avec justification et date d'expiration.
+            trivyignore: lastpair/frontend/.trivyignore.yaml
+    env:
+      # Publier seulement depuis ce dépôt : jamais pour une PR venant d'un fork.
+      PUBLISH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+      # Le commit construit : la tête de la PR, ou le commit poussé sur main.
+      SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.SOURCE_SHA }}
+
+      - name: Nom et tag de l'image
+        id: meta
+        env:
+          OWNER: ${{ github.repository_owner }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          # Les noms d'images GHCR sont en minuscules.
+          repo="ghcr.io/${OWNER,,}/lastpair-${{ matrix.image }}"
+          short="${SOURCE_SHA::7}"
+          if [ -n "$PR_NUMBER" ]; then tag="pr-${PR_NUMBER}-${short}"; else tag="main-${short}"; fi
+          {
+            echo "repo=$repo"
+            echo "tag=$tag"
+            echo "version=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # 1. Construire et charger l'image localement, pour la scanner AVANT toute publication.
+      - name: Construction
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          load: true
+          push: false
+          tags: ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            GIT_SHA=${{ env.SOURCE_SHA }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      # 2. Scan bloquant : toute vulnérabilité CRITICAL qui a un correctif fait échouer le job.
+      #    (Étape 11 : après les corrections, on rendra aussi les HIGH bloquantes.)
+      - name: Scan Trivy (bloquant sur CRITICAL)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          trivyignores: ${{ matrix.trivyignore }}
+
+      # 3. Rapport complet HIGH + CRITICAL, pour information (ne bloque pas).
+      - name: Scan Trivy (rapport HIGH et CRITICAL)
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
+          severity: HIGH,CRITICAL
+          exit-code: "0"
+          format: table
+          skip-setup-trivy: true
+          trivyignores: ${{ matrix.trivyignore }}
+        env:
+          # Les failles acceptées restent visibles dans le rapport, avec leur justification.
+          TRIVY_SHOW_SUPPRESSED: "true"
+
+      # 4. Publier, seulement si le scan est passé et que la PR vient de ce dépôt.
+      - name: Connexion à GHCR
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Publication
+        id: push
+        if: env.PUBLISH == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          provenance: false
+          tags: ${{ steps.meta.outputs.repo }}:${{ steps.meta.outputs.tag }}
+          build-args: |
+            VERSION=${{ steps.meta.outputs.version }}
+            GIT_SHA=${{ env.SOURCE_SHA }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+
+      - name: Résumé
+        if: always()
+        env:
+          REPO: ${{ steps.meta.outputs.repo }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          {
+            echo "### Image ${{ matrix.image }}"
+            echo ""
+            if [ "$PUBLISH" = "true" ] && [ -n "$DIGEST" ]; then
+              echo "Publiée : \`${REPO}:${TAG}\`"
+              echo ""
+              echo "À déployer par digest : \`${REPO}@${DIGEST}\`"
+            else
+              echo "Construite et scannée, **non publiée** (PR d'un fork, ou étape précédente en échec)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -1,0 +1,9 @@
+# Terraform : état local et providers téléchargés (le .terraform.lock.hcl, lui, est versionné)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+
+# Mots de passe générés localement (jamais dans Git)
+.secrets/

@@ -1,0 +1,38 @@
+# Dependabot propose des PR de mise à jour. Indispensable quand tout est épinglé
+# (actions par SHA, images par digest, paquets par lockfile) : sinon on ne
+# recevrait plus aucun correctif de sécurité. Chaque PR passe par la CI et la relecture.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Laisser au moins une semaine à une nouvelle version avant de la proposer.
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: npm
+    directory: /lastpair/backend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: npm
+    directory: /lastpair/frontend
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: docker
+    directory: /lastpair/backend
+    schedule:
+      interval: weekly
+
+  - package-ecosystem: docker
+    directory: /lastpair/frontend
+    schedule:
+      interval: weekly

@@ -1,0 +1,27 @@
+# PostgreSQL et Redis jetables pour les tests d'intégration.
+# Mêmes versions qu'en production, données en mémoire (tmpfs) : rien n'est gardé.
+# Ports différents de compose.dev.yml : la base de développement n'est jamais touchée.
+#
+#   docker compose -f compose.test.yml up -d --wait
+#   cd backend && DB_PORT=55432 REDIS_PORT=56379 DB_PASSWORD=test npm run test:integration
+#   docker compose -f compose.test.yml down
+name: lastpair-test
+services:
+  db:
+    image: postgres:17.7-alpine@sha256:bb377b7239d2774ac8cc76f481596ce96c5a6b5e9d141f6d0a0ee371a6e7c0f2
+    environment: { POSTGRES_DB: lastpair, POSTGRES_USER: lastpair, POSTGRES_PASSWORD: test }
+    ports: ["127.0.0.1:55432:5432"]
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lastpair -d lastpair"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+  redis:
+    image: redis:7.4.7-alpine@sha256:02f2cc4882f8bf87c79a220ac958f58c700bdec0dfb9b9ea61b62fb0e8f1bfcf
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 3s
+      retries: 15

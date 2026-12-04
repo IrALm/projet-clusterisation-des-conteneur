@@ -1,0 +1,180 @@
+# Application d'UN environnement : api, worker, front.
+# Commun à la production et aux previews. Stack nommée « <ENV>-app ».
+#
+# Variables :
+#   ENV            nom de l'environnement (prod, pr-12...)
+#   APP_ENV        nom affiché par l'appli (production, preview-12...)
+#   VERSION        version affichée (0.1.0...)
+#   DOMAIN         nom servi par Traefik (app.localhost, pr-12.localhost)
+#   BACKEND_IMAGE  FRONT_IMAGE   images par digest, dans le registre local
+#   API_REPLICAS  FRONT_REPLICAS  WORKER_REPLICAS   (2, 2, 1 par défaut)
+#   LOAD_TEST      false par défaut ; true seulement le temps d'une ruée de test
+#   Ressources (défauts = production) :
+#     API_CPU API_MEMORY API_CPU_RESERVED API_MEMORY_RESERVED
+#     WORKER_CPU WORKER_MEMORY   FRONT_CPU FRONT_MEMORY
+#   Les limites plafonnent un service ; les réservations garantissent ses
+#   ressources à la production. Une preview met ses réservations à 0.
+#
+# Prérequis : la stack <ENV>-data (réseau <ENV>_data) et les secrets
+# <ENV>_db_password, <ENV>_redis_password, <ENV>_admin_token.
+#
+# Réseaux :
+#   proxy       partagé avec Traefik : SEUL le front y est
+#   <ENV>_web   front -> api
+#   <ENV>_data  api, worker -> db, redis (créé par la stack data)
+# L'api n'est jamais sur « proxy » : sinon le nom « api » pourrait désigner
+# l'api d'un autre environnement.
+
+x-backend-env: &backend-env
+  APP_ENV: ${APP_ENV:?fournir APP_ENV}
+  APP_VERSION: ${VERSION:?fournir VERSION}
+  GIT_SHA: ${GIT_SHA:-unknown}
+  DB_HOST: db
+  DB_NAME: lastpair
+  DB_USER: lastpair
+  DB_PASSWORD_FILE: /run/secrets/db_password
+  REDIS_HOST: redis
+  REDIS_PASSWORD_FILE: /run/secrets/redis_password
+  ADMIN_TOKEN_FILE: /run/secrets/admin_token
+  LOAD_TEST: ${LOAD_TEST:-false}
+  # À l'arrêt, l'api se déclare « pas prête » puis continue de servir pendant ce
+  # délai avant de fermer. 2 s par défaut ne suffisent pas : le Swarm met parfois
+  # plus longtemps à retirer la réplique de l'adresse virtuelle du service sur
+  # tous les nœuds. Mesuré à l'étape 6 : 2 erreurs 502 pendant une mise à jour.
+  SHUTDOWN_DELAY_MS: ${SHUTDOWN_DELAY_MS:-10000}
+
+x-backend-secrets: &backend-secrets
+  - db_password
+  - redis_password
+  - admin_token
+
+services:
+  api:
+    image: ${BACKEND_IMAGE:?fournir BACKEND_IMAGE}
+    command: ["node", "src/api.js"]
+    environment: *backend-env
+    secrets: *backend-secrets
+    networks:
+      - web
+      - data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+    # L'api se déclare « pas prête », sert encore SHUTDOWN_DELAY_MS (10 s), puis
+    # termine ses requêtes en cours. Au-delà de 20 s, le Swarm la tue.
+    stop_grace_period: 20s
+    deploy:
+      replicas: ${API_REPLICAS:-2}
+      placement:
+        preferences:
+          - spread: node.id
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+        failure_action: rollback
+        monitor: 20s
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          cpus: "${API_CPU:-0.50}"
+          memory: ${API_MEMORY:-256M}
+        reservations:
+          cpus: "${API_CPU_RESERVED:-0.25}"
+          memory: ${API_MEMORY_RESERVED:-128M}
+
+  worker:
+    image: ${BACKEND_IMAGE}
+    command: ["node", "src/worker.js"]
+    environment: *backend-env
+    secrets: *backend-secrets
+    networks:
+      - data
+    stop_grace_period: 30s
+    deploy:
+      replicas: ${WORKER_REPLICAS:-1}
+      update_config:
+        parallelism: 1
+        order: start-first
+        failure_action: rollback
+        monitor: 20s
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          cpus: "${WORKER_CPU:-0.50}"
+          memory: ${WORKER_MEMORY:-256M}
+
+  front:
+    image: ${FRONT_IMAGE:?fournir FRONT_IMAGE}
+    networks:
+      - proxy
+      - web
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+    # Le front se vide pendant 8 s avant de s'arrêter (nginx-run.sh).
+    stop_grace_period: 15s
+    deploy:
+      replicas: ${FRONT_REPLICAS:-2}
+      placement:
+        preferences:
+          - spread: node.id
+      update_config:
+        parallelism: 1
+        delay: 5s
+        order: start-first
+        failure_action: rollback
+        monitor: 20s
+      rollback_config:
+        parallelism: 1
+        order: start-first
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          cpus: "${FRONT_CPU:-0.25}"
+          memory: ${FRONT_MEMORY:-64M}
+      labels:
+        - traefik.enable=true
+        - traefik.http.routers.${ENV}-front.rule=Host(`${DOMAIN:?fournir DOMAIN}`)
+        - traefik.http.routers.${ENV}-front.entrypoints=web
+        - traefik.http.services.${ENV}-front.loadbalancer.server.port=8080
+        - traefik.http.services.${ENV}-front.loadbalancer.healthcheck.path=/healthz
+        - traefik.http.services.${ENV}-front.loadbalancer.healthcheck.interval=2s
+        - traefik.http.services.${ENV}-front.loadbalancer.healthcheck.timeout=1s
+
+networks:
+  proxy:
+    external: true
+  web:
+    name: ${ENV:?fournir ENV}_web
+    driver: overlay
+    internal: true
+  data:
+    external: true
+    name: ${ENV}_data
+
+secrets:
+  db_password:
+    external: true
+    name: ${ENV}_db_password
+  redis_password:
+    external: true
+    name: ${ENV}_redis_password
+  admin_token:
+    external: true
+    name: ${ENV}_admin_token
