@@ -166,23 +166,33 @@ curl -s "https://api.github.com/repos/IrALm/projet-clusterisation-des-conteneur/
 
 ## 7. Réglages GitHub à faire une fois
 
-### 7.1 Rendre publics les paquets GHCR (après le premier run réussi)
+### 7.1 Les paquets GHCR sont publics : vérifier
 
-Les paquets sont **privés** à leur création. L'agent du PC (étape 9) doit pouvoir les tirer sans jeton.
+L'agent du PC (étape 9) doit pouvoir tirer les images **sans jeton**. Ce n'est pas une exigence du sujet : c'est ce qui évite de garder sur le PC un jeton de plus, qui donnerait accès en lecture à tous les paquets du compte. Le code étant déjà public, les images ne révèlent rien de plus, et elles ne contiennent aucun secret.
 
-Pour **chacun** des deux paquets `lastpair-backend` et `lastpair-front` :
+**Constaté au premier run : rien à faire.** Un paquet publié par la CI d'un dépôt **public** hérite de sa visibilité. Les deux paquets sont apparus en **Public** (page d'accueil du dépôt, colonne de droite, rubrique **Packages**).
 
-1. Ton profil GitHub → onglet **Packages** → le paquet.
-2. **Package settings** (en bas à droite).
-3. **Danger Zone → Change visibility → Public**, taper le nom pour confirmer.
-4. Dans **Manage Actions access**, vérifier que le dépôt `projet-clusterisation-des-conteneur` a le rôle **Write**.
+> L'étiquette **Latest** affichée par GitHub n'est pas un tag : elle désigne seulement la version la plus récente. Aucun tag `latest` n'existe, la liste ci-dessous le prouve.
 
-Vérifier sans être connecté :
+Vérifier sans aucun identifiant, et lister les tags :
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" \
-  "https://ghcr.io/token?scope=repository:iralm/lastpair-backend:pull"      # 200 : public
+for p in lastpair-backend lastpair-front; do
+  t=$(curl -s "https://ghcr.io/token?scope=repository:iralm/$p:pull" | sed 's/.*"token":"\([^"]*\)".*/\1/')
+  echo "$p : $(curl -s -H "Authorization: Bearer $t" https://ghcr.io/v2/iralm/$p/tags/list)"
+done
 ```
+
+Résultat après le premier run, et **preuve que le scan bloque** :
+
+```
+lastpair-backend : {"tags":["pr-1-fbe00f3","pr-1-a2f6f40"]}
+lastpair-front   : {"tags":["pr-1-a2f6f40"]}
+```
+
+Sur le commit `fbe00f3`, le front avait une faille CRITICAL : son image **n'a jamais été publiée**. Le backend, sain, l'a été.
+
+Si un paquet apparaissait **Private** (par exemple créé à la main) : page du paquet → **Package settings** → **Danger Zone → Change visibility → Public**. Dans **Manage Actions access**, le dépôt doit avoir le rôle **Write**.
 
 ### 7.2 Les contrôles obligatoires sur `main`
 
