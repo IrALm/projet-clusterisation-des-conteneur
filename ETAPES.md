@@ -31,7 +31,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 - Le répartiteur du PC envoie le trafic vers les 3 Traefik. Les noms utilisés sont en `*.localhost`.
 - ✔️ **Fin d'étape** : un service de test répond via son nom, même quand un nœud est arrêté.
 
-### Étape 4 · La production, à la main (S1)
+### ✅ Étape 4 · La production, à la main (S1) (fait · [documentation](docs/etape-04-production.md))
 
 - Des Dockerfiles **simples** pour le backend et le front, juste pour avoir des images à déployer. Construction en local, envoi dans le registre local, avec un tag de version (jamais `latest`). Ils seront rendus propres à l'étape 6.
 - Une seule `stack.yml`, paramétrée par environnement, version et domaine.

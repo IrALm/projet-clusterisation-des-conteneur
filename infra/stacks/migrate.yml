@@ -1,0 +1,41 @@
+# Migrations d'UN environnement : un job lancé une seule fois, AVANT l'appli.
+# Stack nommée « <ENV>-migrate », supprimée une fois le job terminé.
+#   1. migrate.js : joue les migrations SQL manquantes (verrou en base, rejouable)
+#   2. seed.js    : données de démonstration, seulement si la base est vide
+#
+# Variables : ENV, APP_ENV, VERSION, BACKEND_IMAGE
+
+services:
+  migrate:
+    image: ${BACKEND_IMAGE:?fournir BACKEND_IMAGE}
+    command: ["sh", "-c", "node src/migrate.js && node src/seed.js"]
+    environment:
+      APP_ENV: ${APP_ENV:?fournir APP_ENV}
+      APP_VERSION: ${VERSION:?fournir VERSION}
+      DB_HOST: db
+      DB_NAME: lastpair
+      DB_USER: lastpair
+      DB_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    networks:
+      - data
+    deploy:
+      mode: replicated-job
+      # Un échec n'est pas relancé : il doit bloquer le déploiement.
+      restart_policy:
+        condition: none
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M
+
+networks:
+  data:
+    external: true
+    name: ${ENV:?fournir ENV}_data
+
+secrets:
+  db_password:
+    external: true
+    name: ${ENV}_db_password
