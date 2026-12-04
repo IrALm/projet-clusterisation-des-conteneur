@@ -62,7 +62,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 
 ## S3 · La CI/CD
 
-### Étape 7 · La CI chez GitHub (S3)
+### 🟡 Étape 7 · La CI chez GitHub (S3) (écrite · à valider sur GitHub · [documentation](docs/etape-07-ci.md))
 
 - Workflow de PR : lint, tests unitaires, tests d'intégration avec PostgreSQL et Redis, build, scan Trivy, publication dans GHCR par digest.
 - Actions épinglées par SHA, permissions minimales.

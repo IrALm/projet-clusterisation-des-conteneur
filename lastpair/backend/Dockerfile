@@ -4,14 +4,12 @@
 # Construction (depuis lastpair/backend) :
 #   docker build --build-arg VERSION=0.2.0 --build-arg GIT_SHA=$(git rev-parse HEAD) -t ... .
 
-# Image de base figée par tag ET digest : la construction est reproductible,
-# et personne ne peut changer l'image de base sous le même tag.
-ARG NODE_IMAGE=node:24.15.0-alpine@sha256:d1b3b4da11eefd5941e7f0b9cf17783fc99d9c6fc34884a665f40a06dbdfc94f
-# Même version d'Alpine que celle de l'image node (cat /etc/alpine-release).
-ARG ALPINE_IMAGE=alpine:3.23.4@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11
+# Images de base figées par tag ET digest : la construction est reproductible,
+# et personne ne peut changer l'image de base sous le même tag. Elles sont écrites
+# directement dans les FROM pour que Dependabot sache les mettre à jour.
 
 # --- Étape 1 : dépendances de production ---------------------------------
-FROM ${NODE_IMAGE} AS deps
+FROM node:24.15.0-alpine@sha256:d1b3b4da11eefd5941e7f0b9cf17783fc99d9c6fc34884a665f40a06dbdfc94f AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 # --ignore-scripts : un paquet compromis ne peut rien exécuter à l'installation.
@@ -23,7 +21,8 @@ RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 # ne servent pas à l'exécution : ils ne sont jamais dans l'image finale.
 # (Les supprimer avec « rm » dans une couche ajoutée ne réduirait pas la taille :
 # ils resteraient dans la couche du dessous.)
-FROM ${ALPINE_IMAGE}
+# Même version d'Alpine que celle de l'image node (cat /etc/alpine-release).
+FROM alpine:3.23.4@sha256:5b10f432ef3da1b8d4c7eb6c487f2f5a8f096bc91145e68878dd4a5019afde11
 
 RUN apk add --no-cache libstdc++ \
  && addgroup -g 1000 node \
