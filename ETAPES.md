@@ -40,7 +40,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 - Migrations jouées une seule fois, avant l'API.
 - ✔️ **Fin d'étape** : `app.localhost` fonctionne, une ruée passe et l'audit reste cohérent.
 
-### Étape 5 · Une preview, à la main (S1)
+### ✅ Étape 5 · Une preview, à la main (S1) (fait · [documentation](docs/etape-05-preview.md))
 
 - Déployer une seconde copie `pr-1` avec la **même** `stack.yml`. Chaque conflit révèle ce qu'il faut paramétrer.
 - La preview a sa propre base, son propre Redis, ses réseaux et ses secrets : rien de partagé avec la production.

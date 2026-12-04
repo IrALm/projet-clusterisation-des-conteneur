@@ -9,6 +9,11 @@
 #   BACKEND_IMAGE  FRONT_IMAGE   images par digest, dans le registre local
 #   API_REPLICAS  FRONT_REPLICAS  WORKER_REPLICAS   (2, 2, 1 par défaut)
 #   LOAD_TEST      false par défaut ; true seulement le temps d'une ruée de test
+#   Ressources (défauts = production) :
+#     API_CPU API_MEMORY API_CPU_RESERVED API_MEMORY_RESERVED
+#     WORKER_CPU WORKER_MEMORY   FRONT_CPU FRONT_MEMORY
+#   Les limites plafonnent un service ; les réservations garantissent ses
+#   ressources à la production. Une preview met ses réservations à 0.
 #
 # Prérequis : la stack <ENV>-data (réseau <ENV>_data) et les secrets
 # <ENV>_db_password, <ENV>_redis_password, <ENV>_admin_token.
@@ -74,8 +79,11 @@ services:
         delay: 5s
       resources:
         limits:
-          cpus: "0.50"
-          memory: 256M
+          cpus: "${API_CPU:-0.50}"
+          memory: ${API_MEMORY:-256M}
+        reservations:
+          cpus: "${API_CPU_RESERVED:-0.25}"
+          memory: ${API_MEMORY_RESERVED:-128M}
 
   worker:
     image: ${BACKEND_IMAGE}
@@ -97,8 +105,8 @@ services:
         delay: 5s
       resources:
         limits:
-          cpus: "0.50"
-          memory: 256M
+          cpus: "${WORKER_CPU:-0.50}"
+          memory: ${WORKER_MEMORY:-256M}
 
   front:
     image: ${FRONT_IMAGE:?fournir FRONT_IMAGE}
@@ -131,8 +139,8 @@ services:
         delay: 5s
       resources:
         limits:
-          cpus: "0.25"
-          memory: 64M
+          cpus: "${FRONT_CPU:-0.25}"
+          memory: ${FRONT_MEMORY:-64M}
       labels:
         - traefik.enable=true
         - traefik.http.routers.${ENV}-front.rule=Host(`${DOMAIN:?fournir DOMAIN}`)

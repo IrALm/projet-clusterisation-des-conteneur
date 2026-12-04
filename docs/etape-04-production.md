@@ -73,6 +73,8 @@ Les **trois fichiers de stack sont communs à tous les environnements**. Seules 
 
 Toutes les commandes se lancent **dans Git Bash, depuis la racine du dépôt**.
 
+> Depuis l'[étape 5](etape-05-preview.md), les réglages de la production sont aussi dans [infra/env/prod.env](../infra/env/prod.env), utilisable avec `docker exec --env-file`. Les commandes ci-dessous restent valables.
+
 ### 4.1 Variables de la session
 
 ```bash

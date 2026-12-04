@@ -4,7 +4,10 @@
 # Variables :
 #   ENV             nom de l'environnement (prod, pr-12...) : préfixe des réseaux, volumes, secrets
 #   POSTGRES_IMAGE  REDIS_IMAGE    images par digest, dans le registre local
-#   DB_PLACEMENT    contrainte de placement (par défaut : le nœud étiqueté lastpair.db=true)
+#   DB_PLACEMENT    contrainte de placement (par défaut : le nœud étiqueté lastpair.db=true,
+#                   celui de la production ; les previews utilisent lastpair.preview-db=true)
+#   Ressources (défauts = production) :
+#     DB_CPU DB_MEMORY DB_CPU_RESERVED DB_MEMORY_RESERVED REDIS_CPU REDIS_MEMORY
 #
 # Secrets à créer avant : <ENV>_db_password, <ENV>_redis_conf
 
@@ -40,8 +43,11 @@ services:
         order: stop-first
       resources:
         limits:
-          cpus: "1.0"
-          memory: 512M
+          cpus: "${DB_CPU:-1.0}"
+          memory: ${DB_MEMORY:-512M}
+        reservations:
+          cpus: "${DB_CPU_RESERVED:-0.50}"
+          memory: ${DB_MEMORY_RESERVED:-256M}
 
   redis:
     image: ${REDIS_IMAGE:?fournir REDIS_IMAGE}
@@ -69,8 +75,8 @@ services:
         order: stop-first
       resources:
         limits:
-          cpus: "0.25"
-          memory: 128M
+          cpus: "${REDIS_CPU:-0.25}"
+          memory: ${REDIS_MEMORY:-128M}
 
 networks:
   # Réseau des données : api, worker, db, redis. « internal » : aucune sortie vers Internet.
