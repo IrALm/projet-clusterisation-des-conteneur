@@ -17,7 +17,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 
 ## S1 · Le cluster et les environnements
 
-### Étape 2 · Le cluster en code (S1, M4)
+### ✅ Étape 2 · Le cluster en code (S1, M4) (fait · [documentation](docs/etape-02-cluster.md))
 
 - Terraform crée sur le PC : le réseau du lab, les 3 nœuds Docker-in-Docker (configurés pour accepter le registre local), le registre local et le répartiteur nginx ou HAProxy.
 - Un script rejouable forme le Swarm : init, puis jonction des 2 autres nœuds en managers, puis étiquette sur le nœud qui portera la base.

@@ -1,0 +1,5 @@
+# Fins de ligne Unix obligatoires : ces fichiers sont lus par bash et par HAProxy sous Linux.
+*.sh     text eol=lf
+*.tftpl  text eol=lf
+*.tf     text eol=lf
+*.yml    text eol=lf

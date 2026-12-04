@@ -1,0 +1,42 @@
+# Généré par Terraform (couche cluster) : ne pas modifier dans le conteneur.
+# Le répartiteur envoie le trafic HTTP vers les 3 nœuds. Sur chaque nœud,
+# Traefik (étape 3) écoute le port 80 et route selon le nom de domaine.
+
+global
+    log stdout format raw local0
+
+defaults
+    mode http
+    log global
+    option httplog
+    option forwardfor
+    timeout connect 3s
+    timeout client  60s
+    timeout server  60s
+    # Si la connexion vers un nœud échoue, on réessaie sur un autre.
+    # On ne réessaie QUE les échecs de connexion : la requête n'est alors jamais
+    # partie, donc pas de risque d'acheter deux fois la même paire.
+    retries 2
+    option redispatch
+    retry-on conn-failure
+    # Un nœud est retiré après 2 échecs de contrôle (toutes les 2 s)
+    # et réintégré après 2 succès.
+    default-server inter 2s fall 2 rise 2
+
+frontend web
+    bind :80
+    default_backend swarm
+
+backend swarm
+    balance roundrobin
+    # Contrôle TCP pour l'instant. À l'étape 3, il deviendra un contrôle HTTP
+    # sur le point de santé de Traefik.
+%{ for name, ip in nodes ~}
+    server ${name} ${ip}:80 check
+%{ endfor ~}
+
+frontend stats
+    bind :8404
+    stats enable
+    stats uri /
+    stats refresh 5s
