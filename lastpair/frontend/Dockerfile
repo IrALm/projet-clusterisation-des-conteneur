@@ -17,7 +17,15 @@ COPY src ./src
 RUN npm run build
 
 # --- Étape 2 : image finale : nginx et les fichiers construits, rien d'autre ---
-FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
+# nginx 1.30 : branche stable. (1.29.3 embarquait OpenSSL 3.5.4, faille CRITICAL
+# CVE-2026-31789 : bloquée par le scan de la CI.)
+FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+
+# Une image de base vieillit dès sa publication : des failles sont découvertes
+# ensuite dans ses paquets. On applique les correctifs publiés depuis par Alpine,
+# et on retire curl, inutile ici (le healthcheck utilise wget).
+USER root
+RUN apk upgrade --no-cache && apk del --no-cache curl
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --chmod=755 nginx-run.sh /usr/local/bin/nginx-run.sh
 COPY --from=build /app/dist /usr/share/nginx/html

@@ -64,7 +64,58 @@ Jamais `latest`. Une image par commit, jamais écrasée.
 
 > **Scan bloquant sur CRITICAL seulement, pour l'instant.** L'appli contient des dépendances vulnérables connues (`lodash 4.17.20`, signalée HIGH). Elles seront corrigées à l'étape 11. On y rendra alors les HIGH bloquantes, et les rapports de ce run et de celui-là feront le « avant / après » de S5.
 
-## 4. Vérifier le workflow en local
+## 4. Premier run : le scan a bloqué l'image front
+
+Sur la première PR, le job `images (front)` a échoué au scan bloquant. C'est le comportement attendu : **l'image vulnérable n'a jamais été publiée**.
+
+| Tentative | Image de base | Résultat du scan |
+|---|---|---|
+| 1 | `nginx-unprivileged:1.29.3-alpine` (Alpine 3.22.2, OpenSSL 3.5.4) | ❌ 2 CRITICAL : CVE-2026-31789 dans `libssl3` et `libcrypto3`, corrigées en 3.5.6 |
+| 2 | `1.30.6-alpine`, branche stable, publiée le 2026-10-19 | ❌ 5 CRITICAL et 28 HIGH : failles publiées **depuis** la sortie de l'image (brotli, busybox, curl...) |
+| 3 | `1.30.6-alpine` + `apk upgrade` + `apk del curl` | ❌ 4 CRITICAL, toutes dans **nginx lui-même**, corrigées en 1.30.7, mais **aucune image 1.30.7 n'est publiée** |
+| 4 | Comme 3, avec les 4 failles **acceptées par écrit** | ✅ 0 CRITICAL bloquante, les 4 acceptées restent visibles dans le rapport |
+
+### Ce qu'on en retient
+
+1. **Une image de base vieillit dès sa publication.** Monter de version ne suffit pas durablement. Les Dockerfiles font donc `apk upgrade` à la construction : ils appliquent les correctifs publiés par Alpine depuis la sortie de l'image de base. Le backend suit le même principe, et il ne lui reste que `lodash` (HIGH, corrigé à l'étape 11).
+2. **Retirer ce qui ne sert pas** : `curl` n'est pas utilisé dans le front (le healthcheck utilise `wget`), donc il est retiré, avec ses failles.
+3. **Accepter par écrit, quand c'est justifié.** S5 permet qu'une faille soit « corrigée **ou acceptée par écrit** ». Les 4 failles restantes visent des fonctions que notre `nginx.conf` n'active pas :
+
+| Faille | Condition pour être exploitable | Notre `nginx.conf` |
+|---|---|---|
+| CVE-2026-113425 | proxy mail | aucun bloc `mail` |
+| CVE-2026-121810 | HTTP/3 (`listen ... quic`) | `listen 8080;` |
+| CVE-2026-123007, CVE-2026-123633 | HTTP/2 | HTTP/1.1 seulement |
+
+Les exceptions sont dans [lastpair/frontend/.trivyignore.yaml](../lastpair/frontend/.trivyignore.yaml), avec trois garde-fous :
+
+- chacune porte sa **justification** ;
+- elle ne vaut que pour **ce paquet dans cette version** (`purl` : `nginx@1.30.6-r1`). Une autre version de nginx ne serait pas couverte ;
+- elle **expire le 2027-01-15** : passé cette date, la CI redevient rouge si nginx n'a pas été monté en 1.30.7. Dependabot ouvrira la PR dès la sortie de l'image.
+
+Deux failles HIGH, non bloquantes, restent dans le rapport. L'une concerne le `resolver` de nginx, que nous utilisons, mais il n'interroge que le DNS interne de Docker (`127.0.0.11`). C'est une limite à suivre.
+
+> **Contrepartie de `apk upgrade`** : deux constructions du même commit à des dates différentes peuvent donner des paquets Alpine différents. On échange un peu de reproductibilité contre des correctifs de sécurité. Le digest publié, lui, identifie exactement l'image déployée.
+
+### Rejouer le scan de la CI en local
+
+Même version de Trivy que la CI (0.70.0) :
+
+```bash
+docker build -t scan/front:test lastpair/frontend
+
+# Le contrôle bloquant de la CI
+MSYS_NO_PATHCONV=1 docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
+  -v "$(pwd -W)/lastpair/frontend:/cfg" aquasec/trivy:0.70.0 image --severity CRITICAL --ignore-unfixed \
+  --exit-code 1 --ignorefile /cfg/.trivyignore.yaml --show-suppressed scan/front:test
+echo $?    # 0 attendu
+
+# Le rapport complet
+MSYS_NO_PATHCONV=1 docker run --rm -v //var/run/docker.sock:/var/run/docker.sock -v trivy-cache:/root/.cache \
+  aquasec/trivy:0.70.0 image --severity HIGH,CRITICAL scan/front:test
+```
+
+## 5. Vérifier le workflow en local
 
 [actionlint](https://github.com/rhysd/actionlint) vérifie la syntaxe, les expressions, les permissions, et passe les scripts à shellcheck :
 
@@ -94,7 +145,7 @@ Versions retenues :
 | `docker/build-push-action` | v7.4.0 | `c3c9e263...` | 2026-09-15 |
 | `aquasecurity/trivy-action` | v0.36.0 | `ed142fd0...` | 2026-04-22 |
 
-## 5. Ouvrir la PR (la première vraie PR du binôme)
+## 6. Ouvrir la PR (la première vraie PR du binôme)
 
 La CI se déclenche sur les PR vers `main`. Une branche poussée sans PR ne lance rien.
 
@@ -113,9 +164,9 @@ curl -s "https://api.github.com/repos/IrALm/projet-clusterisation-des-conteneur/
   | grep -E '"(name|head_branch|status|conclusion|html_url)"' | head -12
 ```
 
-## 6. Réglages GitHub à faire une fois
+## 7. Réglages GitHub à faire une fois
 
-### 6.1 Rendre publics les paquets GHCR (après le premier run réussi)
+### 7.1 Rendre publics les paquets GHCR (après le premier run réussi)
 
 Les paquets sont **privés** à leur création. L'agent du PC (étape 9) doit pouvoir les tirer sans jeton.
 
@@ -133,7 +184,7 @@ curl -s -o /dev/null -w "%{http_code}\n" \
   "https://ghcr.io/token?scope=repository:iralm/lastpair-backend:pull"      # 200 : public
 ```
 
-### 6.2 Les contrôles obligatoires sur `main`
+### 7.2 Les contrôles obligatoires sur `main`
 
 Les noms des contrôles n'apparaissent dans la liste **qu'après un premier run**.
 
@@ -146,7 +197,7 @@ Les noms des contrôles n'apparaissent dans la liste **qu'après un premier run*
 - ☑ **Block force pushes**, et ne pas cocher **Allow deletions**.
 - Ne **pas** autoriser le contournement (*bypass*), même pour les administrateurs.
 
-### 6.3 Actions et contributions extérieures (dépôt public)
+### 7.3 Actions et contributions extérieures (dépôt public)
 
 **Settings → Actions → General** :
 
@@ -154,13 +205,13 @@ Les noms des contrôles n'apparaissent dans la liste **qu'après un premier run*
 - **Workflow permissions** : ☑ **Read repository contents and packages permissions**. C'est le défaut le plus strict ; le workflow demande lui-même `packages: write` là où il en a besoin.
 - ☐ **Allow GitHub Actions to create and approve pull requests** : décoché.
 
-### 6.4 Sécurité du dépôt (gratuit pour un dépôt public)
+### 7.4 Sécurité du dépôt (gratuit pour un dépôt public)
 
 **Settings → Code security** : activer **Dependabot alerts**, **Dependabot security updates**, **Secret scanning** et **Push protection**. Push protection refuse un push qui contient un secret reconnu (jeton, clé...). Ça sert aussi pour S5.
 
-## 7. Prouver que `main` est protégée
+## 8. Prouver que `main` est protégée
 
-À faire **après** 6.2, et à garder comme preuve (captures d'écran) :
+À faire **après** 7.2, et à garder comme preuve (captures d'écran) :
 
 ```powershell
 # 1. Un push direct sur main est refusé
@@ -174,7 +225,7 @@ git reset --hard origin/main  # annuler le commit de test en local
 2. **Une PR rouge ne peut pas être fusionnée** : sur une branche de test, faire échouer un test, ouvrir une PR, et constater que le bouton **Merge** est grisé (« Required statuses must pass »). Fermer ensuite la PR sans la fusionner, et supprimer la branche.
 3. **Une PR non relue ne peut pas être fusionnée** : le bouton reste grisé tant que le binôme n'a pas approuvé.
 
-## 8. Lire un échec
+## 9. Lire un échec
 
 | Contrôle rouge | Où regarder |
 |---|---|
@@ -182,9 +233,9 @@ git reset --hard origin/main  # annuler le commit de test en local
 | `unit` | Le test en échec. En local : `npm test` |
 | `integration` | Le test en échec. En local : voir l'[étape 6, §4.2](etape-06-images-tests.md) |
 | `images (...)` à l'étape « Scan Trivy (bloquant) » | Le tableau Trivy : paquet, CVE, version corrigée. Mettre à jour la dépendance ou l'image de base |
-| `images (...)` à l'étape « Publication » | Paquet GHCR existant mais sans accès Write pour ce dépôt (6.1, point 4) |
+| `images (...)` à l'étape « Publication » | Paquet GHCR existant mais sans accès Write pour ce dépôt (7.1, point 4) |
 
-## 9. Limites de cette étape
+## 10. Limites de cette étape
 
 - **Le déploiement n'est pas fait par la CI** : les runners GitHub ne voient pas le cluster du PC. C'est l'agent qui s'en chargera (étape 9).
 - **Scan bloquant sur CRITICAL seulement** jusqu'à l'étape 11.

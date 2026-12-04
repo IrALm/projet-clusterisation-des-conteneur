@@ -118,6 +118,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
   - CORS est ouvert à tous ;
   - `LOAD_TEST` est activé par défaut.
 - **Après** : mêmes scans, pour comparer.
+- Front : monter nginx en 1.30.7 dès sa sortie et retirer les exceptions de `lastpair/frontend/.trivyignore.yaml` (expirent le 2027-01-15). Rendre les HIGH bloquantes en CI.
 - Aucun secret dans Git, les journaux ou les images : détection de secrets dans le dépôt.
 - Montrer qu'une preview **ne peut pas** joindre la base de production : une tentative de connexion depuis une preview échoue.
 - Analyse écrite : ce que le code d'une PR non relue pourrait atteindre, et ce qui l'en empêche.

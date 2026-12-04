@@ -141,8 +141,11 @@ jobs:
         include:
           - image: backend
             context: lastpair/backend
+            trivyignore: ""
           - image: front
             context: lastpair/frontend
+            # Failles acceptées par écrit, avec justification et date d'expiration.
+            trivyignore: lastpair/frontend/.trivyignore.yaml
     env:
       # Publier seulement depuis ce dépôt : jamais pour une PR venant d'un fork.
       PUBLISH: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
@@ -196,6 +199,7 @@ jobs:
           ignore-unfixed: true
           exit-code: "1"
           format: table
+          trivyignores: ${{ matrix.trivyignore }}
 
       # 3. Rapport complet HIGH + CRITICAL, pour information (ne bloque pas).
       - name: Scan Trivy (rapport HIGH et CRITICAL)
@@ -207,6 +211,10 @@ jobs:
           exit-code: "0"
           format: table
           skip-setup-trivy: true
+          trivyignores: ${{ matrix.trivyignore }}
+        env:
+          # Les failles acceptées restent visibles dans le rapport, avec leur justification.
+          TRIVY_SHOW_SUPPRESSED: "true"
 
       # 4. Publier, seulement si le scan est passé et que la PR vient de ce dépôt.
       - name: Connexion à GHCR

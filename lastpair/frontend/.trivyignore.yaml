@@ -1,0 +1,38 @@
+# Vulnérabilités ACCEPTÉES PAR ÉCRIT pour l'image front (exigence S5 : « corrigées
+# ou acceptées par écrit »). Lu par le scan Trivy de la CI.
+#
+# Règles :
+#   - une exception ne vaut que pour CE paquet dans CETTE version (purl) ;
+#   - elle expire : passé la date, le scan redevient bloquant ;
+#   - chaque exception dit pourquoi la faille n'est pas atteignable chez nous.
+#
+# Contexte (2026-12-04) : nginx 1.30.6 contient 4 failles CRITICAL corrigées en
+# 1.30.7, mais aucune image nginxinc/nginx-unprivileged:1.30.7 n'est publiée.
+# Toutes visent des fonctions que notre nginx.conf n'active pas (listen 8080,
+# HTTP/1.1 seulement, ni mail, ni HTTP/2, ni HTTP/3, ni TLS).
+# Action : passer à 1.30.7 dès sa sortie (Dependabot ouvrira la PR).
+
+vulnerabilities:
+  - id: CVE-2026-113425
+    purls:
+      - "pkg:apk/alpine/nginx@1.30.6-r1?arch=x86_64&distro=3.24.2"
+    statement: "Use-after-free dans le proxy mail. Aucun bloc mail dans nginx.conf : code jamais exécuté."
+    expired_at: 2027-01-15
+
+  - id: CVE-2026-121810
+    purls:
+      - "pkg:apk/alpine/nginx@1.30.6-r1?arch=x86_64&distro=3.24.2"
+    statement: "Use-after-free avec HTTP/3. Aucun listen quic dans nginx.conf : HTTP/3 jamais activé."
+    expired_at: 2027-01-15
+
+  - id: CVE-2026-123007
+    purls:
+      - "pkg:apk/alpine/nginx@1.30.6-r1?arch=x86_64&distro=3.24.2"
+    statement: "Débordement du contrôle de flux HTTP/2. HTTP/2 non activé : nginx ne parle que HTTP/1.1 (Traefik vers le front)."
+    expired_at: 2027-01-15
+
+  - id: CVE-2026-123633
+    purls:
+      - "pkg:apk/alpine/nginx@1.30.6-r1?arch=x86_64&distro=3.24.2"
+    statement: "Use-after-free avec HTTP/2. HTTP/2 non activé : nginx ne parle que HTTP/1.1."
+    expired_at: 2027-01-15
