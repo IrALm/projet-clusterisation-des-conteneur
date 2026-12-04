@@ -51,7 +51,7 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 
 ## S2 · Les images et les tests
 
-### Étape 6 · Des images propres et des tests (S2)
+### ✅ Étape 6 · Des images propres et des tests (S2) (fait · [documentation](docs/etape-06-images-tests.md))
 
 - Rendre les Dockerfiles multi-étapes et non root : une image backend (pour l'API, le worker et les migrations) et une image front. Ajouter les `.dockerignore`.
 - Ajouter au moins 3 tests, dont un qui protège un comportement important (par exemple : un utilisateur ne peut pas lire la commande d'un autre).
@@ -111,8 +111,8 @@ Chaque étape se termine par ce qu'on doit pouvoir montrer avant de passer à la
 
 - **Avant** : scans Trivy des images et `npm audit`, sauvegardés.
 - Corriger les défauts de sécurité repérés (au moins quatre, corrigés ou acceptés par écrit) :
-  - un utilisateur peut lire la commande d'un autre ;
-  - l'API renvoie la trace d'erreur au client ;
+  - un utilisateur peut lire la commande d'un autre (test `todo` déjà écrit à l'étape 6 : retirer `todo`) ;
+  - l'API renvoie la trace d'erreur au client (test `todo` déjà écrit à l'étape 6 : retirer `todo`) ;
   - `lodash` est en version vulnérable ;
   - le jeton admin est faible ;
   - CORS est ouvert à tous ;

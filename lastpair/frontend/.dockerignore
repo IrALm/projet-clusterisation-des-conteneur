@@ -1,0 +1,14 @@
+# Rien de ceci ne doit entrer dans le contexte de construction :
+# ni secrets, ni dépendances ou build du PC, ni tests.
+node_modules
+dist
+coverage
+npm-debug.log*
+*.log
+.env
+.env.*
+test
+eslint.config.js
+Dockerfile
+.dockerignore
+.git

@@ -37,6 +37,11 @@ x-backend-env: &backend-env
   REDIS_PASSWORD_FILE: /run/secrets/redis_password
   ADMIN_TOKEN_FILE: /run/secrets/admin_token
   LOAD_TEST: ${LOAD_TEST:-false}
+  # À l'arrêt, l'api se déclare « pas prête » puis continue de servir pendant ce
+  # délai avant de fermer. 2 s par défaut ne suffisent pas : le Swarm met parfois
+  # plus longtemps à retirer la réplique de l'adresse virtuelle du service sur
+  # tous les nœuds. Mesuré à l'étape 6 : 2 erreurs 502 pendant une mise à jour.
+  SHUTDOWN_DELAY_MS: ${SHUTDOWN_DELAY_MS:-10000}
 
 x-backend-secrets: &backend-secrets
   - db_password
@@ -58,8 +63,9 @@ services:
       timeout: 3s
       retries: 3
       start_period: 10s
-    # L'api se déclare « pas prête » puis attend SHUTDOWN_DELAY_MS (2 s) avant de fermer.
-    stop_grace_period: 15s
+    # L'api se déclare « pas prête », sert encore SHUTDOWN_DELAY_MS (10 s), puis
+    # termine ses requêtes en cours. Au-delà de 20 s, le Swarm la tue.
+    stop_grace_period: 20s
     deploy:
       replicas: ${API_REPLICAS:-2}
       placement:
@@ -119,7 +125,8 @@ services:
       timeout: 3s
       retries: 3
       start_period: 5s
-    stop_grace_period: 10s
+    # Le front se vide pendant 8 s avant de s'arrêter (nginx-run.sh).
+    stop_grace_period: 15s
     deploy:
       replicas: ${FRONT_REPLICAS:-2}
       placement:
